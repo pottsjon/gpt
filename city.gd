@@ -1,11 +1,14 @@
 extends Node2D
 
+var artwork: Texture2D
 var player: CharacterBody2D
 var facing := Vector2.DOWN
 var buildings := [Rect2(64,64,192,128), Rect2(384,64,224,128), Rect2(64,352,192,160), Rect2(384,352,224,160)]
 
 func _ready():
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if ResourceLoader.exists("res://buildings.png"):
+		artwork = load("res://buildings.png") as Texture2D
 	for rect in buildings:
 		var body := StaticBody2D.new()
 		body.position = rect.get_center()
@@ -45,7 +48,16 @@ func _draw():
 	draw_rect(Rect2(272,0,96,576), Color("#292d3d"))
 	for x in range(0,672,32):
 		draw_rect(Rect2(x,270,16,2),Color("#8a7857"))
+	var index := 0
 	for rect in buildings:
+		if artwork != null:
+			var regions := [Rect2(0,0,245,230), Rect2(505,0,260,230), Rect2(0,235,245,245), Rect2(1020,485,255,265)]
+			var region: Rect2 = regions[index]
+			var size: Vector2 = region.size * 0.75
+			var target := Rect2(Vector2(rect.get_center().x-size.x/2,rect.end.y-size.y),size)
+			draw_texture_rect_region(artwork,target,region)
+			index += 1
+			continue
 		draw_rect(rect.grow(8),Color("#414357"))
 		draw_rect(rect,Color("#34334d"))
 		draw_rect(Rect2(rect.position,Vector2(rect.size.x,rect.size.y-28)),Color("#222638"))
