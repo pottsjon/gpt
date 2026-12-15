@@ -1,13 +1,17 @@
 extends Node2D
 
 var artwork: Texture2D
+var new_atlas := false
 var player: CharacterBody2D
 var facing := Vector2.DOWN
 var buildings := [Rect2(64,64,192,128), Rect2(384,64,224,128), Rect2(64,352,192,160), Rect2(384,352,224,160)]
 
 func _ready():
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	if ResourceLoader.exists("res://buildings.png"):
+	if ResourceLoader.exists("res://cyberpunk_buildings.png"):
+		artwork = load("res://cyberpunk_buildings.png") as Texture2D
+		new_atlas = true
+	elif ResourceLoader.exists("res://buildings.png"):
 		artwork = load("res://buildings.png") as Texture2D
 	for rect in buildings:
 		var body := StaticBody2D.new()
@@ -52,8 +56,10 @@ func _draw():
 	for rect in buildings:
 		if artwork != null:
 			var regions := [Rect2(0,0,245,230), Rect2(505,0,260,230), Rect2(0,235,245,245), Rect2(1020,485,255,265)]
+			if new_atlas:
+				regions = [Rect2(0,0,296,295), Rect2(591,0,296,295), Rect2(0,295,296,295), Rect2(1182,590,296,297)]
 			var region: Rect2 = regions[index]
-			var size: Vector2 = region.size * 0.75
+			var size: Vector2 = region.size * (0.60 if new_atlas else 0.75)
 			var target := Rect2(Vector2(rect.get_center().x-size.x/2,rect.end.y-size.y),size)
 			draw_texture_rect_region(artwork,target,region)
 			index += 1
