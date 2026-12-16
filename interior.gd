@@ -1,7 +1,7 @@
 extends Node2D
 
-const TITLES := ["RAMEN  24", "NEON CLINIC", "VIOLET BAR", "HOTEL  09"]
-const LIGHTS := ["ff9a40","42f6ff","ff50df","ff477c"]
+const TITLES := ["RAMEN  24", "NEON CLINIC", "VIOLET BAR", "HOTEL  09","PHARMACY","LAUNDRY","PHARMA","DEPOT 01","REPAIR","CARGO 02","AUGS","PAWN"]
+const LIGHTS := ["ff9a40","42f6ff","ff50df","ff477c","53ff97","769cff","ff56bc","ffad46","ff7231","58caff","45ecff","ffc15e"]
 const EXIT := Vector2(256,274)
 const CENTER := Vector2(256,148)
 var kind: int
@@ -62,6 +62,8 @@ func _ready():
 				prop("table",x+13,157,64,21)
 			for x in [43,439]:
 				prop("case",x,109,30,22)
+		_:
+			business_layout()
 	for x in [29,460]:
 		prop("plant",x,253,22,16)
 		if kind == 0 or kind == 3:
@@ -98,7 +100,7 @@ func wall():
 			box(x+17,y,2,2,"141728")
 	for x in [30,314]:
 		box(x,20,168,58,"0b1021")
-		box(x+3,23,162,52,["713838","183e52","41204b","583143"][kind])
+		box(x+3,23,162,52,light.darkened(0.72) if kind>=4 else ["713838","183e52","41204b","583143"][kind])
 		match kind:
 			0:
 				for j in 7:
@@ -128,6 +130,8 @@ func wall():
 					box(a+32,30,2,48,"251e33")
 					box(a+20,29,25,11,"101728")
 					label(a+33,38,str(10+j+int(x/300)*2),9,"ffd076")
+			_:
+				business_wall(x)
 		box(x,77,168,3,light)
 	for x in [12,200,297,488]:
 		box(x,10,11,84,"101324")
@@ -155,11 +159,13 @@ func wall():
 			box(247,49,14,2,light)
 		3:
 			label(254,49,"H",27,"ffcd85")
+		_:
+			label(254,46,["RX","W","RX","01","FIX","02","A+","$"][kind-4],18,light)
 	box(16,86,480,8,"101020")
 	box(20,88,472,2,light)
 
 func floor_tiles():
-	var base := Color(["493141","27445a","2b2448","43243c"][kind])
+	var base := Color(["493141","27445a","2b2448","43243c","214143","303c5b","482f4c","393440","40343a","213954","253549","453439"][kind])
 	for y in range(94,278,16):
 		for x in range(16,496,24):
 			box(x,y,23,15,base.lightened(((x*7+y*11)%13)*0.004))
@@ -177,6 +183,10 @@ func floor_tiles():
 			box(x,111,2,167,"e5a364")
 		for y in [157,196,235]:
 			draw_polyline(PackedVector2Array([Vector2(256,y-13),Vector2(273,y),Vector2(256,y+13),Vector2(239,y),Vector2(256,y-13)]),Color("bd684f"),2)
+	if kind in [7,8,9]:
+		for x in [178,331]:
+			for y in range(100,269,13):
+				box(x,y,3,9,light)
 	if kind == 1:
 		for x in [154,353]:
 			box(x,95,3,180,"56c4cd")
@@ -211,7 +221,7 @@ func furniture(item):
 				box(x,4,10,h-13,"251b32")
 				box(x+1,5,2,h-15,"654555")
 			box(-2,-8,w+4,h-4,"100f22")
-			box(0,-6,w,h-8,["b96138","7fbed0","6c4278","995254"][kind])
+			box(0,-6,w,h-8,["b96138","7fbed0","6c4278","995254"][kind%4])
 			box(0,-5,w,2,"ffeac477")
 			box(0,h-11,w,2,light)
 			for x in range(12,w-6,72 if item.style == "desk" else 36):
@@ -236,7 +246,7 @@ func furniture(item):
 					box(x,-4,10,6,"d7ac86")
 		"stool","seat":
 			box(1,-4,w-2,h-1,"120f22")
-			box(3,-3,w-6,h-5,["c73839","398ea7","9a3480","9e3659"][kind])
+			box(3,-3,w-6,h-5,["c73839","398ea7","9a3480","9e3659"][kind%4])
 			box(4,-2,w-8,2,"ffffff55")
 			if w > 20:
 				box(0,h-13,w,10,"23172f")
@@ -278,6 +288,8 @@ func furniture(item):
 			box(2,1,w-4,h-5,"c7773d")
 			for x in [6,21]:
 				box(x,1,3,h-5,"4f3340")
+		_:
+			business_prop(item.style,w,h)
 	draw_set_transform(Vector2.ZERO)
 
 func _draw():
@@ -288,3 +300,137 @@ func _draw():
 		glow(x,100,70,46)
 	for item in props:
 		furniture(item)
+
+func business_layout():
+	match kind:
+		4,6:
+			prop("terminal",145 if kind==4 else 211,100,162,27)
+			for x in ([62,335] if kind==4 else [83,353]):
+				for y in [158,220]:
+					prop("medicine",x,y,88,25)
+			prop("seat",371 if kind==4 else 44,108,54,23)
+		5:
+			for x in [43,332]:
+				for y in [118,217]:
+					for i in 3:
+						prop("washer",x+39*i,y,36,31)
+			prop("terminal",203,96,106,30)
+			prop("case",180,182,30,20)
+			prop("case",309,182,30,20)
+		7,9:
+			for x in [52,335]:
+				for y in [116,194]:
+					var span := 3 if (kind==7 or y==116) else 2
+					for i in span:
+						prop("freight",x+i*35,y,34,38)
+			prop("freight",218 if kind==7 else 272,106,50,36)
+			prop("terminal",349 if kind==9 else 60,249,94,23)
+		8:
+			prop("workbench",126,102,260,31)
+			for x in [53,345]:
+				prop("engine",x,183,112,53)
+				prop("case",x,139,26,20)
+		10:
+			prop("terminal",148,99,210,30)
+			for x in [54,381]:
+				prop("bed",x,178,64,61)
+				prop("monitor",x+66,177,21,28)
+				prop("arcade",x,108,33,33)
+		11:
+			prop("desk",89,107,248,35)
+			prop("arcade",410,113,42,38)
+			for x in [55,319]:
+				prop("display",x,205,129,34)
+				prop("case",x+128,205,26,20)
+
+func stock(x,y,w):
+	for i in range(0,w-6,10):
+		var c = ["fca555","4dbdbf","df548a","9097ec"][(i/10+y)%4]
+		box(x+i,y,8,12,"121928")
+		box(x+i+1,y+1,6,10,"ccd5e6")
+		box(x+i+1,y+3,6,4,c)
+		box(x+i+2,y+8,3,1,"45526e")
+
+func drum(x,y,r):
+	for i in 5:
+		var c = [Color("090f26"),light,Color("385072"),Color("0d1b37"),Color("23456a")][i]
+		draw_circle(Vector2(x,y),r-i*2,c)
+	box(x-5,y-5,4,2,"ace8ed")
+	box(x-7,y-2,3,3,"6ac0e4")
+
+func business_wall(x):
+	match kind:
+		4,6,11:
+			for j in 3:
+				stock(x+8,26+16*j,153)
+				box(x+6,38+16*j,156,2,light)
+		5:
+			for i in 4:
+				box(x+6+i*40,28,36,43,"8499bc")
+				drum(x+24+i*40,52,14)
+				box(x+10+i*40,31,18,3,light)
+		7,9:
+			for j in 11:
+				box(x+7,26+j*4,154,3,"525566" if kind==7 else "305975")
+			for j in 14:
+				for n in 5:
+					box(x+8+j*11+n,67+n,6,1,light)
+			box(x+54,32,61,26,"151727")
+			label(x+84,50,"BAY 01" if kind==7 else "-18 C",14,light)
+		8:
+			for i in 11:
+				var a: int = x+12+i*14
+				box(a,32,4,27+i%3*4,"a9b1cc")
+				box(a-2,29,8,8,"a9b1cc")
+				box(a,28,4,5,"343146")
+				box(a,49,4,9,light)
+		10:
+			for j in 6:
+				var a: int = x+9+j*26
+				box(a,26,21,46,"15162a")
+				box(a+3,29,15,38,"1c5467")
+				box(a+7,34,7,7,light)
+				box(a+5,43,11,14,light)
+				box(a+7,57,3,6,light)
+				box(a+12,57,3,6,light)
+
+func business_prop(style,w,h):
+	match style:
+		"medicine","display":
+			box(0,-10,w,h+3,"111524")
+			box(2,-8,w-4,h-1,"4e667b")
+			stock(5,-6,w-7)
+			box(3,7,w-6,2,light)
+			if style=="display": stock(5,10,w-7)
+		"washer":
+			box(0,-11,w,h+6,"161732")
+			box(2,-9,w-4,h+2,"a7b1d5")
+			drum(18,9,13)
+			box(4,-7,7,3,"2d3659")
+			box(25,-7,6,3,light)
+		"freight":
+			box(1,-5,w-2,h-1,"171a2a")
+			box(3,-3,w-6,h-5,"985139" if kind==7 else "29577a")
+			for j in range(4,w-4,6):
+				box(j,-2,2,h-7,"13182766")
+			box(3,1,w-6,3,light)
+			box(6,9,12,7,"d4c0a0")
+			box(8,11,7,2,"474251")
+			box(w-9,h-16,4,4,light)
+		"engine":
+			box(4,2,w-8,h-10,"5e657a")
+			for j in [10,w-27]:
+				for k in [0,32]:
+					box(j,k,17,16,"0a1021")
+					box(j+3,k+4,12,4,"465066")
+			box(24,-5,w-48,50,light.darkened(0.35))
+			box(28,3,w-56,27,"171b2d")
+			for j in range(31,w-33,7):
+				box(j,6,4,21,"7e8da3")
+			box(31,34,50,6,"321c36")
+			box(33,35,46,2,light)
+		"workbench":
+			for j in range(6,w-23,31):
+				box(j,1,26,18,"b83336")
+				for k in 3:
+					box(j+3,4+k*5,20,2,"e59362")
