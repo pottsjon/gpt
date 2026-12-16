@@ -26,6 +26,8 @@ var progress := {}
 var active := EMPTY
 var opened := false
 var button := Button.new()
+var outdoors := true
+var map_button := Button.new()
 var notice := Timer.new()
 var rng := RandomNumberGenerator.new()
 var icons: Array[Texture2D] = []
@@ -58,16 +60,19 @@ func _ready():
 	for id in counts.size():
 		icons.append(art.build(Loot.names[id],tint(id)))
 	rng.randomize()
-	button.focus_mode = Control.FOCUS_NONE
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.size = Vector2(164,34)
-	for state in ["normal","hover","pressed","hover_pressed"]:
-		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	for control in [button, map_button]:
+		control.focus_mode = Control.FOCUS_NONE
+		control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		control.size = Vector2(48,48)
+		for state in ["normal","hover","pressed","hover_pressed"]:
+			control.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+		control.draw.connect(draw_hud.bind(control))
+		control.mouse_entered.connect(control.queue_redraw)
+		control.mouse_exited.connect(control.queue_redraw)
+		add_child(control)
 	button.pressed.connect(func(): toggled.emit())
-	button.draw.connect(draw_button)
-	button.mouse_entered.connect(button.queue_redraw)
-	button.mouse_exited.connect(button.queue_redraw)
-	add_child(button)
+	map_button.toggle_mode = true
+	map_button.toggled.connect(func(_value): map_button.queue_redraw())
 	notice.one_shot = true
 	notice.timeout.connect(queue_redraw)
 	add_child(notice)
@@ -77,7 +82,11 @@ func _ready():
 func layout():
 	var scale_factor := clampf(size.x/1152.0,0.8,1.2)
 	button.scale = Vector2.ONE*scale_factor
-	button.position = Vector2(size.x-178*scale_factor,14*scale_factor).round()
+	map_button.scale = button.scale
+	button.position = (size - Vector2(62,62)*scale_factor).round()
+	map_button.position = (size - Vector2(62,118)*scale_factor).round()
+	map_button.visible = outdoors and not opened
+	button.visible = not opened and not map_button.button_pressed
 	columns = 3 if size.x<size.y else 5
 	loot_columns = 2 if columns==3 else 3
 	bag_width = 32+82*columns
@@ -110,6 +119,8 @@ func begin_run():
 	searched.clear()
 	remaining.clear()
 	progress.clear()
+	outdoors = true
+	map_button.button_pressed = false
 	set_open(false)
 	show()
 
@@ -275,17 +286,24 @@ func loot_key(key: int):
 		KEY_SPACE: take(-1)
 	queue_redraw()
 
-func draw_button():
-	var hover := button.is_hovered()
-	var fg := INK if hover else CYAN
-	var box := Rect2(Vector2.ZERO,button.size)
-	button.draw_rect(box,CYAN if hover else INK)
-	button.draw_rect(box.grow(-0.5),CYAN,false,1)
-	button.draw_rect(Rect2(9,7,20,20),fg)
-	button.draw_string(ThemeDB.fallback_font,Vector2(17,22),"I",HORIZONTAL_ALIGNMENT_LEFT,-1,14,CYAN if hover else INK)
-	button.draw_string(ThemeDB.fallback_font,Vector2(38,22),"Close" if opened else "Inventory",HORIZONTAL_ALIGNMENT_LEFT,-1,15,INK if hover else Color.WHITE)
-	button.draw_string(ThemeDB.fallback_font,Vector2(107,22),str(total),HORIZONTAL_ALIGNMENT_RIGHT,46,15,fg)
-
+func draw_hud(control: Button):
+	var bag := control == button
+	var accent := CYAN if bag else PINK
+	var active := control.is_hovered() or control.button_pressed
+	var ink := INK if active else accent
+	var box := Rect2(Vector2.ZERO,control.size)
+	control.draw_rect(box,accent if active else INK)
+	control.draw_rect(box.grow(-1),accent,false,2)
+	if bag:
+		control.draw_rect(Rect2(19,10,10,6),ink,false,2)
+		control.draw_rect(Rect2(13,15,22,22),ink,false,3)
+		control.draw_rect(Rect2(17,25,14,8),ink,false,2)
+		control.draw_line(Vector2(17,20),Vector2(31,20),ink,2)
+	else:
+		var fold := PackedVector2Array([Vector2(11,15),Vector2(20,11),Vector2(28,15),Vector2(37,11),Vector2(37,33),Vector2(28,37),Vector2(20,33),Vector2(11,37),Vector2(11,15)])
+		control.draw_polyline(fold,ink,2.5,true)
+		control.draw_line(fold[1],fold[6],ink,2)
+		control.draw_line(fold[2],fold[5],ink,2)
 
 func text(at: Vector2, value: String, color: Color, px: int = 15, width: int = -1, align := HORIZONTAL_ALIGNMENT_LEFT):
 	draw_string(ThemeDB.fallback_font,at,value,align,width,px,color)
