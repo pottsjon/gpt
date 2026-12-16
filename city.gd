@@ -273,11 +273,7 @@ func _unhandled_key_input(event: InputEvent):
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M and room == null:
-		cancel_walk()
-		map_open = not map_open
-		inventory.visible = not map_open
-		update_prompt()
-		queue_redraw()
+		toggle_map()
 		return
 	if map_open:
 		return
@@ -285,6 +281,16 @@ func _unhandled_key_input(event: InputEvent):
 		if nearby_door() >= 0 or nearby_storage() >= 0:
 			interact()
 			get_viewport().set_input_as_handled()
+
+func toggle_map():
+	if menu.visible or inventory.opened or room != null:
+		return
+	cancel_walk()
+	map_open = not map_open
+	inventory.map_button.button_pressed = map_open
+	inventory.button.visible = not map_open
+	update_prompt()
+	queue_redraw()
 
 func use_door():
 	var index := nearby_door()
@@ -310,6 +316,8 @@ func use_door():
 		player.position = DOORS[index] + Vector2(0,22)
 		facing_row = 0
 		door_index = -1
+	inventory.outdoors = room == null
+	inventory.layout()
 	player.velocity = Vector2.ZERO
 	walk_frame = 0
 	walk_distance = 0.0
@@ -452,6 +460,7 @@ func setup_menu():
 	inventory.hide()
 	layer.add_child(inventory)
 	inventory.toggled.connect(toggle_inventory)
+	inventory.map_button.pressed.connect(toggle_map)
 	inventory.loot_changed.connect(refresh_storage)
 	layer.add_child(menu)
 	menu.enter.pressed.connect(enter_city)
@@ -659,11 +668,6 @@ func _draw():
 		draw_texture_rect_region(RUNNER, Rect2(p - FOOT_ANCHOR, FRAME_SIZE), frame)
 		if map_open:
 			directory()
-		else:
-			if room == null:
-				var corner := camera.get_screen_center_position()-get_viewport_rect().size/(2*camera.zoom)+Vector2(8,8)
-				draw_rect(Rect2(corner,Vector2(48,15)),Color("#090e20dd"))
-				draw_string(ThemeDB.fallback_font,corner+Vector2(5,11),"M   MAP",HORIZONTAL_ALIGNMENT_LEFT,-1,9,Color("82ffff"))
 		if leave_zone >= 0:
 			draw_countdown()
 
