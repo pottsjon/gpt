@@ -251,7 +251,9 @@ func _gui_input(event: InputEvent):
 	queue_redraw()
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 		accept_event()
-		if back_hover:
+		var in_bag := Rect2(0, 0, bag_width, sheet.y).has_point(pointer)
+		var in_loot := active != EMPTY and Rect2(storage_x, 0, sheet.x - storage_x, sheet.y).has_point(pointer)
+		if back_hover or not (in_bag or in_loot):
 			toggled.emit()
 		elif all_hover:
 			take(-1)
