@@ -340,8 +340,25 @@ func use_door():
 	update_camera()
 	queue_redraw()
 
+const MAX_ROOM_HEIGHT_PX := 900.0
+var mobile_view := OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
+
+func follow_room() -> bool:
+	var view := get_viewport_rect().size
+	return mobile_view or view.y > view.x
+
 func update_camera():
-	if room != null:
+	if room != null and follow_room():
+		var view := get_viewport_rect().size
+		# Fit height uniformly. Keep at least a player and an interaction label
+		# in view even in exceptionally narrow split-screen windows.
+		var room_height := minf(view.y,MAX_ROOM_HEIGHT_PX)
+		var scale_factor := maxf(0.01,minf(room_height/(2.0*Interior.CENTER.y),view.x/112.0))
+		camera.zoom = Vector2.ONE * scale_factor
+		var half_width := minf(Interior.CENTER.x,view.x/(2.0*scale_factor))
+		var x := clampf(player.position.x-ROOM_ORIGIN.x,half_width,2.0*Interior.CENTER.x-half_width)
+		camera.global_position = ROOM_ORIGIN + Vector2(x,Interior.CENTER.y)
+	elif room != null:
 		camera.global_position = ROOM_ORIGIN + Interior.CENTER
 		var fit := get_viewport_rect().size / Vector2(528,310)
 		camera.zoom = Vector2.ONE * minf(2.0,minf(fit.x,fit.y))
@@ -402,6 +419,10 @@ func update_prompt():
 		prompt.size = Vector2(ceilf(width)+30,19)
 		prompt.queue_redraw()
 	prompt.position = player.position.round() - Vector2(round(prompt.size.x/2),59 if above else -12)
+	if room != null and follow_room():
+		var half_view := get_viewport_rect().size/(2.0*camera.zoom)
+		var center := camera.get_screen_center_position()
+		prompt.position = prompt.position.clamp(center-half_view+Vector2.ONE,center+half_view-prompt.size-Vector2.ONE)
 	prompt.show()
 
 func draw_prompt():
@@ -480,6 +501,7 @@ func setup_menu():
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	inventory.hide()
+	inventory.mobile_view = mobile_view
 	layer.add_child(inventory)
 	pawn.bag = inventory
 	layer.add_child(pawn)

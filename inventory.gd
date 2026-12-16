@@ -56,6 +56,9 @@ var columns := 5
 var loot_columns := 3
 var bag_width := 442
 var storage_x := 460
+var mobile_view := false
+var bag_y := 0
+const STORAGE_HEIGHT := 246
 var all_button: Rect2
 var back_button: Rect2
 var pointer := Vector2.INF
@@ -75,8 +78,10 @@ func _ready():
 	for id in counts.size():
 		icons.append(art.build(Loot.names[id],tint(id)))
 	rng.randomize()
-	button.accessibility_name = "Inventory"
-	map_button.accessibility_name = "Map"
+	# Pages uses Godot 4.3, before Control exposed accessibility names.
+	if "accessibility_name" in button:
+		button.accessibility_name = "Inventory"
+		map_button.accessibility_name = "Map"
 	for action: Button in [map_button, button]:
 		action.focus_mode = Control.FOCUS_NONE
 		action.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -99,18 +104,25 @@ func layout():
 	map_button.scale = button.scale
 	map_button.position = Vector2(size.x-(button.size.x+14)*scale_factor,14*scale_factor).round()
 	button.position = map_button.position + Vector2(0,roundf((button.size.y+6)*scale_factor))
-	columns = 3 if size.x<size.y else 5
-	loot_columns = 2 if columns==3 else 3
+	var vertical := active!=EMPTY and (mobile_view or size.x<size.y)
+	columns = 3 if size.x<size.y and not vertical else 5
+	loot_columns = 5 if vertical else 3
 	bag_width = 32+82*columns
-	storage_x = bag_width+16
+	bag_y = STORAGE_HEIGHT+14 if vertical else 0
+	storage_x = 0 if vertical else bag_width+16
 	var height := 530 if columns==3 else 366
-	var width := storage_x+40+74*loot_columns if active!=EMPTY else bag_width
-	sheet = Vector2(width,height)
-	all_button = Rect2(storage_x+20,height-62,width-storage_x-40,42)
-	back_button = Rect2(storage_x+20,height-103,width-storage_x-40,33)
+	var width := storage_x+40+74*loot_columns if active!=EMPTY and not vertical else bag_width
+	sheet = Vector2(width,height+bag_y)
+	if vertical:
+		back_button = Rect2(20,178,144,50)
+		all_button = Rect2(176,178,width-196,50)
+	else:
+		all_button = Rect2(storage_x+20,height-62,width-storage_x-40,42)
+		back_button = Rect2(storage_x+20,height-103,width-storage_x-40,33)
 	clear_hover()
-	zoom = clampf(minf((size.x-24)/sheet.x,(size.y-76)/sheet.y),0.1,1.25)
-	origin = ((size-sheet*zoom+Vector2(0,48))/2).round()
+	var top := 88.0 if vertical and size.x<size.y else (12.0 if vertical else 62.0)
+	zoom = clampf(minf((size.x-24)/sheet.x,(size.y-top-14)/sheet.y),0.1,1.25)
+	origin = ((size-sheet*zoom+Vector2(0,top-14))/2).round()
 	queue_redraw()
 
 func set_open(value: bool):
@@ -233,9 +245,11 @@ func clear_hover():
 	queue_redraw()
 
 func bag_slot(i: int) -> Rect2:
-	return Rect2(Vector2(20,74)+Vector2(i%columns,floori(float(i)/columns))*82,Vector2(74,74))
+	return Rect2(Vector2(20,bag_y+74)+Vector2(i%columns,floori(float(i)/columns))*82,Vector2(74,74))
 
 func slot(i: int) -> Rect2:
+	if bag_y>0:
+		return Rect2(20+i*82,68,74,74)
 	return Rect2(Vector2(storage_x+23,78)+Vector2(i%loot_columns,floori(float(i)/loot_columns))*74,Vector2(68,68))
 
 func hovered_stack() -> int:
@@ -320,8 +334,8 @@ func _gui_input(event: InputEvent):
 	queue_redraw()
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 		accept_event()
-		var in_bag := Rect2(0, 0, bag_width, sheet.y).has_point(pointer)
-		var in_loot := active != EMPTY and Rect2(storage_x, 0, sheet.x - storage_x, sheet.y).has_point(pointer)
+		var in_bag := Rect2(0, bag_y, bag_width, sheet.y-bag_y).has_point(pointer)
+		var in_loot := active != EMPTY and Rect2(storage_x, 0, sheet.x - storage_x, STORAGE_HEIGHT if bag_y else sheet.y).has_point(pointer)
 		if back_hover or not (in_bag or in_loot):
 			toggled.emit()
 		elif all_hover:
@@ -424,8 +438,8 @@ func _draw():
 		draw_loot()
 	draw_hover()
 
-func panel(x: float, width: float, accent: Color):
-	var box := Rect2(x,0,width,sheet.y)
+func panel(x: float, width: float, accent: Color, height: float):
+	var box := Rect2(x,0,width,height)
 	draw_rect(box,INK)
 	draw_rect(box,accent.darkened(0.43),false,1)
 	draw_rect(Rect2(x+20,0,56,4),accent)
@@ -444,7 +458,8 @@ func tile(rect: Rect2, id: int, hot: bool, amount: int = 0):
 		text(rect.end-Vector2(w+3,7),value,Color.WHITE,13,w,HORIZONTAL_ALIGNMENT_CENTER)
 
 func draw_bag():
-	panel(0,bag_width,CYAN)
+	draw_set_transform(origin+Vector2(0,bag_y*zoom),0,Vector2.ONE*zoom)
+	panel(0,bag_width,CYAN,sheet.y-bag_y)
 	draw_rect(Rect2(28,16,12,9),CYAN,false,3)
 	draw_rect(Rect2(21,21,26,22),CYAN)
 	draw_rect(Rect2(24,31,20,9),INK)
@@ -453,6 +468,7 @@ func draw_bag():
 	text(Vector2(59,41),"BAG",Color.WHITE,22)
 	var used := CAPACITY-stacks.count(-1)
 	text(Vector2(120,39),"%d / 15"%used,PINK if used==CAPACITY else CYAN,16,bag_width-140,HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_set_transform(origin,0,Vector2.ONE*zoom)
 	for i in CAPACITY:
 		var cell := bag_slot(i)
 		if stacks[i]<0:
@@ -474,7 +490,7 @@ func draw_loot():
 	var known := revealed()
 	var ready := known==items.size()
 	var width := sheet.x-storage_x
-	panel(storage_x,width,PINK)
+	panel(storage_x,width,PINK,STORAGE_HEIGHT if bag_y else sheet.y)
 	text(Vector2(storage_x+20,40),"STORAGE  %02d"%(active.y+1),Color.WHITE,19)
 	if not ready:
 		draw_rect(Rect2(storage_x+20,55,(width-40)*maxf(0.0,progress[active]-known),3),CYAN)
@@ -486,14 +502,14 @@ func draw_loot():
 			text(rect.position+Vector2(0,45),"?",Color("#9ca7ba"),30,rect.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 		else:
 			tile(rect,items[i],selected==i or rect.has_point(pointer))
-	var y := 78+74*(3 if loot_columns==2 else 2)
-	text(Vector2(storage_x,y+19),"Take with E",MUTED,15,width,HORIZONTAL_ALIGNMENT_CENTER)
-	if blocked and loot_columns==2:
-		text(Vector2(storage_x,y+61),"Items left in storage",PINK,14,width,HORIZONTAL_ALIGNMENT_CENTER)
+	if bag_y:
+		text(Vector2(0,165),"Items left in storage" if blocked else "Tap an item to take it",PINK if blocked else MUTED,16,width,HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		text(Vector2(storage_x,245),"Take with E",MUTED,15,width,HORIZONTAL_ALIGNMENT_CENTER)
 	draw_rect(back_button,Color("#243b59") if back_button.has_point(pointer) else Color("#122036"))
-	text(back_button.position+Vector2(0,22),"Close   [Esc]",Color.WHITE,14,back_button.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+	text(back_button.position+Vector2(0,31 if bag_y else 22),"Close" if bag_y else "Close   [Esc]",Color.WHITE,18 if bag_y else 14,back_button.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 	draw_rect(all_button,(Color.WHITE if all_button.has_point(pointer) else CYAN) if ready else Color("#222a39"))
-	text(all_button.position+Vector2(0,27),"Take All   [Space]",INK if ready else Color("#9daabe"),15,all_button.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+	text(all_button.position+Vector2(0,31 if bag_y else 27),"Take All" if bag_y else "Take All   [Space]",INK if ready else Color("#9daabe"),18 if bag_y else 15,all_button.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func draw_hover():
 	var i := hovered_stack()
@@ -505,6 +521,8 @@ func draw_hover():
 	var font := ThemeDB.fallback_font
 	var w := ceilf(font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x)+28
 	var at := Vector2(clampf(rect.get_center().x-w/2,0,sheet.x-w),rect.position.y-45)
+	if bag_y and j>=0 and origin.y>=48*zoom:
+		at.y = -46
 	draw_rect(Rect2(at+Vector2(2,3),Vector2(w,38)),Color("#010310bc"))
 	draw_rect(Rect2(at,Vector2(w,38)),Color("#020611"))
 	draw_rect(Rect2(at,Vector2(w,38)),tint(id),false,1.5)
