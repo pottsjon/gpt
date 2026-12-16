@@ -12,6 +12,7 @@ const GLYPHS := {
 	"T":[127,127,12,12,12,12,12]
 }
 var enter := Button.new()
+var stash := Button.new()
 var settings := preload("res://menu_settings.gd").new()
 var unit := 1.0
 var origin := Vector2.ZERO
@@ -79,6 +80,17 @@ func _ready():
 	enter.button_down.connect(queue_redraw)
 	enter.button_up.connect(queue_redraw)
 	add_child(enter)
+	stash.text = "Stash"
+	stash.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	stash.add_theme_font_size_override("font_size",21)
+	stash.add_theme_color_override("font_color",CYAN)
+	for state in ["normal","hover","pressed","focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#080e20") if state=="normal" else Color("#173354")
+		style.set_border_width_all(2)
+		style.border_color = CYAN if state=="normal" else Color.WHITE
+		stash.add_theme_stylebox_override(state,style)
+	add_child(stash)
 	resized.connect(layout)
 	layout()
 
@@ -89,10 +101,13 @@ func layout():
 	unit = minf(size.y/648.0,size.x/(430.0 if size.aspect()<1.2 else 1030.0))
 	origin = Vector2(size.x*0.066,size.y*0.5-150*unit)
 	if size.aspect()<1.2:
-		origin.y = size.y-345*unit
+		origin.y = size.y-380*unit
 	enter.scale = Vector2.ONE*unit
 	enter.position = origin+Vector2(0,234)*unit
 	enter.size = Vector2(266,56)
+	stash.scale = enter.scale
+	stash.position = origin+Vector2(0,306)*unit
+	stash.size = Vector2(266,48)
 	queue_redraw()
 
 func title(word: String, at: Vector2, ink: Color, px: float):

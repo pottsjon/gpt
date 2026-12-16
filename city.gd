@@ -177,6 +177,15 @@ var camera: Camera2D
 var door_index := -1
 var inventory := preload("res://inventory.gd").new()
 
+func toggle_map():
+	if menu.visible or room != null or inventory.opened:
+		return
+	cancel_walk()
+	map_open = not map_open
+	inventory.button.visible = not map_open
+	update_prompt()
+	queue_redraw()
+
 func toggle_inventory():
 	if menu.visible or map_open:
 		return
@@ -235,9 +244,6 @@ func _unhandled_input(event: InputEvent):
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var point := make_canvas_position_local(event.position)
 		if room == null:
-			var corner := camera.get_screen_center_position()-get_viewport_rect().size/(2*camera.zoom)
-			if Rect2(corner+Vector2(8,8),Vector2(48,15)).has_point(point):
-				return
 			for door in DOORS:
 				if Rect2(door-Vector2(20,36),Vector2(40,42)).has_point(point):
 					point = door+Vector2(0,22)
@@ -272,12 +278,8 @@ func _unhandled_key_input(event: InputEvent):
 			inventory.loot_key(event.keycode)
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M and room == null:
-		cancel_walk()
-		map_open = not map_open
-		inventory.visible = not map_open
-		update_prompt()
-		queue_redraw()
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+		toggle_map()
 		return
 	if map_open:
 		return
@@ -294,6 +296,7 @@ func use_door():
 	if room == null:
 		door_index = index
 		room = Interior.new()
+		inventory.map_button.hide()
 		room.kind = index
 		room.searched = inventory.searched
 		room.position = ROOM_ORIGIN
@@ -306,6 +309,7 @@ func use_door():
 		remove_child(room)
 		room.queue_free()
 		room = null
+		inventory.map_button.show()
 		room_routes = null
 		player.position = DOORS[index] + Vector2(0,22)
 		facing_row = 0
@@ -443,6 +447,7 @@ func tick_sites(delta: float):
 		rotate_sites()
 
 var menu := preload("res://menu.gd").new()
+var storage := preload("res://stash.gd").new()
 var wait_for_release := false
 
 func setup_menu():
@@ -452,11 +457,17 @@ func setup_menu():
 	inventory.hide()
 	layer.add_child(inventory)
 	inventory.toggled.connect(toggle_inventory)
+	inventory.map_button.pressed.connect(toggle_map)
 	inventory.loot_changed.connect(refresh_storage)
 	layer.add_child(menu)
+	storage.bag = inventory
+	menu.add_child(storage)
+	menu.stash.pressed.connect(storage.open)
 	menu.enter.pressed.connect(enter_city)
 
 func enter_city():
+	if storage.visible or not menu.visible:
+		return
 	cancel_walk()
 	inventory.begin_run()
 	reset_leave()
@@ -469,6 +480,7 @@ func enter_city():
 	walk_frame = 0
 	door_index = -1
 	map_open = false
+	inventory.button.show()
 	wait_for_release = movement() != Vector2.ZERO
 	menu.hide()
 	update_camera()
@@ -483,6 +495,7 @@ func extract():
 	player.velocity = Vector2.ZERO
 	map_open = false
 	menu.show()
+	storage.checkpoint()
 	prompt.hide()
 	menu.queue_redraw()
 	queue_redraw()
@@ -659,11 +672,6 @@ func _draw():
 		draw_texture_rect_region(RUNNER, Rect2(p - FOOT_ANCHOR, FRAME_SIZE), frame)
 		if map_open:
 			directory()
-		else:
-			if room == null:
-				var corner := camera.get_screen_center_position()-get_viewport_rect().size/(2*camera.zoom)+Vector2(8,8)
-				draw_rect(Rect2(corner,Vector2(48,15)),Color("#090e20dd"))
-				draw_string(ThemeDB.fallback_font,corner+Vector2(5,11),"M   MAP",HORIZONTAL_ALIGNMENT_LEFT,-1,9,Color("82ffff"))
 		if leave_zone >= 0:
 			draw_countdown()
 

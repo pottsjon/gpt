@@ -26,6 +26,7 @@ var progress := {}
 var active := EMPTY
 var opened := false
 var button := Button.new()
+var map_button := Button.new()
 var notice := Timer.new()
 var rng := RandomNumberGenerator.new()
 var icons: Array[Texture2D] = []
@@ -58,16 +59,18 @@ func _ready():
 	for id in counts.size():
 		icons.append(art.build(Loot.names[id],tint(id)))
 	rng.randomize()
-	button.focus_mode = Control.FOCUS_NONE
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.size = Vector2(164,34)
-	for state in ["normal","hover","pressed","hover_pressed"]:
-		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	button.accessibility_name = "Inventory"
+	map_button.accessibility_name = "Map"
+	for action: Button in [map_button, button]:
+		action.focus_mode = Control.FOCUS_NONE
+		action.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		action.size = Vector2(40,40)
+		action.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+			action.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+		action.draw.connect(draw_action.bind(action, pixel_icon(BAG if action == button else MAP)))
+		add_child(action)
 	button.pressed.connect(func(): toggled.emit())
-	button.draw.connect(draw_button)
-	button.mouse_entered.connect(button.queue_redraw)
-	button.mouse_exited.connect(button.queue_redraw)
-	add_child(button)
 	notice.one_shot = true
 	notice.timeout.connect(queue_redraw)
 	add_child(notice)
@@ -77,7 +80,9 @@ func _ready():
 func layout():
 	var scale_factor := clampf(size.x/1152.0,0.8,1.2)
 	button.scale = Vector2.ONE*scale_factor
-	button.position = Vector2(size.x-178*scale_factor,14*scale_factor).round()
+	map_button.scale = button.scale
+	map_button.position = Vector2(size.x-(button.size.x+14)*scale_factor,14*scale_factor).round()
+	button.position = map_button.position + Vector2(0,roundf((button.size.y+6)*scale_factor))
 	columns = 3 if size.x<size.y else 5
 	loot_columns = 2 if columns==3 else 3
 	bag_width = 32+82*columns
@@ -97,6 +102,7 @@ func set_open(value: bool):
 	active = EMPTY
 	blocked = false
 	opened = value
+	map_button.disabled = opened
 	selected = -1
 	tooltip_text = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
@@ -275,16 +281,61 @@ func loot_key(key: int):
 		KEY_SPACE: take(-1)
 	queue_redraw()
 
-func draw_button():
-	var hover := button.is_hovered()
-	var fg := INK if hover else CYAN
-	var box := Rect2(Vector2.ZERO,button.size)
-	button.draw_rect(box,CYAN if hover else INK)
-	button.draw_rect(box.grow(-0.5),CYAN,false,1)
-	button.draw_rect(Rect2(9,7,20,20),fg)
-	button.draw_string(ThemeDB.fallback_font,Vector2(17,22),"I",HORIZONTAL_ALIGNMENT_LEFT,-1,14,CYAN if hover else INK)
-	button.draw_string(ThemeDB.fallback_font,Vector2(38,22),"Close" if opened else "Inventory",HORIZONTAL_ALIGNMENT_LEFT,-1,15,INK if hover else Color.WHITE)
-	button.draw_string(ThemeDB.fallback_font,Vector2(107,22),str(total),HORIZONTAL_ALIGNMENT_RIGHT,46,15,fg)
+const BAG := [
+	".....wwwwww.....",
+	".....s....s.....",
+	"...wwccccccss...",
+	"..wcccttttttts..",
+	"..cttttttttttd..",
+	"..tddddddddddd..",
+	".sdwwwwwwwwwsds.",
+	".sdstttttttddds.",
+	".cdsddddddddddc.",
+	".tdswwwwwwssddt.",
+	".tdsddppppddddt.",
+	".ddsddppppddddd.",
+	".sdsdddddddddds.",
+	"..dssssssssssd..",
+	"...dddddddddd...",
+	"................",
+]
+const MAP := [
+	"................",
+	".....w.....ww...",
+	"...wwcss.wwccsw.",
+	".wwcccssswwcccs.",
+	".wcccttsswpppcs.",
+	".wctcttssppwpps.",
+	".wtttttssppppps.",
+	".wcccttsswpppcs.",
+	".wcccttsswcpcts.",
+	".wcppttsswcttcs.",
+	".wpcctppswppccs.",
+	".wcccwssppwcccs.",
+	".wccwwssswwttcs.",
+	".www..sssw...ss.",
+	"........s.......",
+	"................",
+]
+
+func pixel_icon(rows: Array) -> Texture2D:
+	var palette := {"w":Color(Art.WHITE), "c":Color(Art.CYAN), "t":Color("#238ca7"),
+		"s":Color(Art.EDGE), "d":Color("#30456c"), "p":Color(Art.RED)}
+	var image := Image.create(16,16,false,Image.FORMAT_RGBA8)
+	for y in rows.size():
+		for x in rows[y].length():
+			var pixel = rows[y][x]
+			if pixel != ".":
+				image.set_pixel(x,y,palette[pixel])
+	return ImageTexture.create_from_image(image)
+
+func draw_action(action: Button, icon: Texture2D):
+	var hover := action.is_hovered() and not action.disabled
+	var box := Rect2(Vector2.ZERO,action.size)
+	action.draw_rect(box,Color("#193558") if hover else INK)
+	action.draw_rect(box.grow(-0.5),Color.WHITE if hover else CYAN,false,1)
+	var offset := Vector2(4,6 if action.is_pressed() else 4)
+	action.draw_texture_rect(icon,Rect2(offset,Vector2(32,32)),false, MUTED if action.disabled else Color.WHITE)
 
 
 func text(at: Vector2, value: String, color: Color, px: int = 15, width: int = -1, align := HORIZONTAL_ALIGNMENT_LEFT):
