@@ -59,6 +59,14 @@ func build(title:String, ink:Color) -> Texture2D:
 
 func draw_item(title:String):
 	match title:
+		"Cash":
+			for y in [23,19,15]:
+				box(5,y,54,27,2,"#228666",INK)
+				box(8,y+3,48,21,1,"#71edaa",INK)
+			dot(32,29,9,"#178165",WHITE)
+			line("M35 25H29V29H35V33H29M32 23V35",WHITE,1.8)
+			for x in [15,49]:
+				dot(x,29,3,"#178165")
 		"Hard Drive":
 			box(10,4,44,56,5,DARK,EDGE)
 			box(13,6,38,47,4,STEEL)

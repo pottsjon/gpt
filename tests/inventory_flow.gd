@@ -93,7 +93,36 @@ func run():
 	hud = c.inventory
 	assert(s.snapshot()==saved and hud.total==1 and hud.counts[9]==1)
 	print("reload, grade and run isolation OK")
-	s.open()
+	# Block only the temporary file. The last successful snapshot must survive.
+	var temp_path := "%s-%d-%d.tmp"%[path,OS.get_process_id(),s.get_instance_id()]
+	var result := DirAccess.make_dir_absolute(temp_path)
+	assert(result==OK)
+	c.enter_city()
+	hud.remaining[Vector2i.ZERO] = [9,9]
+	hud.progress[Vector2i.ZERO] = 2.0
+	hud.set_open(true)
+	hud.active = Vector2i.ZERO
+	hud.take(-1)
+	c.extract()
+	await process_frame
+	assert(s.pending_save and not s.locked and s.visible and s.retry.visible)
+	assert(not s.move_all.disabled and not s.cells[0].disabled)
+	click(s.cells[0])
+	assert(hud.total==2 and s.amounts[1]==1)
+	click(s.move_all)
+	assert(hud.total==0 and s.amounts[1]==3 and s.pending_save)
+	click(s.cells[16])
+	assert(hud.total==1 and hud.counts[9]==1 and s.amounts[1]==2)
+	assert(s.latest_save().rows==saved)
+	result = DirAccess.remove_absolute(temp_path)
+	assert(result==OK)
+	click(s.retry)
+	assert(not s.pending_save and not s.locked and not s.retry.visible)
+	var recovered = s.snapshot()
+	assert(s.latest_save().rows==recovered)
+	s.restore()
+	assert(s.snapshot()==recovered and hud.total==1 and hud.counts[9]==1)
+	print("failed extraction write, pending transfers, retry and reload OK")
 	for i in 15:
 		s.ids[i]=9
 		s.amounts[i]=10
@@ -109,14 +138,10 @@ func run():
 	var corrupt = FileAccess.open(path+"-0.cfg", FileAccess.WRITE)
 	corrupt.store_string("[items]\nversion=100")
 	corrupt.close()
-	s.checkpoint()
-	assert(s.locked and s.visible)
+	var before = s.snapshot()
+	s.transfer(15)
+	assert(s.locked and s.visible and before==s.snapshot())
 	print("corrupt save protected OK")
-	s.save_path = path+"/missing/fail"
-	s.revision=0
-	s.checkpoint()
-	assert(s.locked and s.visible and s.status.contains("failed"))
-	print("write error surfaced OK")
 	c.queue_free()
 	await process_frame
 	for suffix in ["-0.cfg","-1.cfg"]:

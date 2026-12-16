@@ -5,6 +5,8 @@ const Loot := preload("res://loot_tables.gd")
 const TITLES := ["RAMEN  24", "NEON CLINIC", "VIOLET BAR", "HOTEL  09","PHARMACY","LAUNDRY","PHARMA","DEPOT 01","REPAIR","CARGO 02","AUGS","PAWN"]
 const LIGHTS := ["ff9a40","42f6ff","ff50df","ff477c","53ff97","769cff","ff56bc","ffad46","ff7231","58caff","45ecff","ffc15e"]
 const EXIT := Vector2(256,274)
+const PAWN := 11
+const KIOSK := Rect2(410,113,42,38)
 const CENTER := Vector2(256,148)
 var kind: int
 var light: Color
@@ -325,6 +327,11 @@ func _draw():
 		glow(x,100,70,46)
 	for item in props:
 		furniture(item)
+	if kind==PAWN:
+		var center := KIOSK.get_center().round()-Vector2(0,56)
+		draw_rect(Rect2(center-Vector2(46,9),Vector2(92,18)),Color("#080e20"))
+		draw_rect(Rect2(center-Vector2(46,9),Vector2(92,18)),light,false,1)
+		label(center.x,center.y+4,"SELL ITEMS",11,light)
 	for i in storage.size():
 		var center := storage[i].get_center().round()
 		var empty := searched.has(Vector2i(kind,i))
@@ -377,9 +384,9 @@ func business_layout():
 				prop("bed",x,178,64,61)
 				prop("monitor",x+66,177,21,28)
 				prop("arcade",x,108,33,33)
-		11:
+		PAWN:
 			prop("desk",89,107,248,35)
-			prop("arcade",410,113,42,38)
+			prop("arcade",int(KIOSK.position.x),int(KIOSK.position.y),int(KIOSK.size.x),int(KIOSK.size.y))
 			for x in [55,319]:
 				prop("display",x,205,129,34)
 				prop("case",x+128,205,26,20)

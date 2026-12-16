@@ -13,6 +13,22 @@ const MUTED := Color("#a4b7d7")
 const EMPTY := Vector2i(-1,-1)
 const CAPACITY := 15
 const STACK_LIMIT := 10
+const CASH_LIMIT := 25000
+
+static func stack_limit(id: int) -> int:
+	return CASH_LIMIT if id==Loot.cash_id else STACK_LIMIT
+
+static func format_amount(amount: int) -> String:
+	var digits := str(amount)
+	for index in range(digits.length()-3,1 if amount<0 else 0,-3):
+		digits = digits.insert(index,",")
+	return digits
+
+static func money(amount: int) -> String:
+	return "$"+format_amount(amount)
+
+static func quantity_text(id: int, amount: int) -> String:
+	return money(amount) if id==Loot.cash_id else format_amount(amount)
 const Art := preload("res://item_art.gd")
 
 var counts := PackedInt32Array()
@@ -166,7 +182,7 @@ func take(index: int):
 			continue
 		var free := -1
 		for slot_index in CAPACITY:
-			if stacks[slot_index]==id and quantities[slot_index]<STACK_LIMIT:
+			if stacks[slot_index]==id and quantities[slot_index]<stack_limit(id):
 				free = slot_index
 				break
 		if free<0:
@@ -185,7 +201,7 @@ func take(index: int):
 		queue_redraw()
 		return
 	items.assign(leftovers)
-	message = "+1" if amount==1 else "+%d"%amount
+	message = "+"+format_amount(amount)
 	if items.is_empty():
 		searched[active] = true
 		remaining.erase(active)
@@ -202,6 +218,8 @@ func take(index: int):
 	loot_changed.emit()
 
 func tint(id: int) -> Color:
+	if id==Loot.cash_id:
+		return Color("#71edaa")
 	var rank: int = Loot.grades[id]
 	return CYAN if rank<0 else Color(TINTS[rank])
 
@@ -232,9 +250,54 @@ func hovered_loot() -> int:
 			return i
 	return -1
 
+func stack_price(i: int) -> int:
+	if i<0 or i>=CAPACITY or stacks[i]<0 or quantities[i]<1:
+		return 0
+	return Loot.credits(stacks[i])*quantities[i]
+
+func can_sell(i: int) -> bool:
+	var price := stack_price(i)
+	if price<=0:
+		return false
+	# The entire selected stack leaves the bag, freeing its slot.
+	var space := CASH_LIMIT
+	for slot in CAPACITY:
+		if stacks[slot]==Loot.cash_id:
+			space += CASH_LIMIT-quantities[slot]
+		elif stacks[slot]<0:
+			space += CASH_LIMIT
+	return space>=price
+
+func sell_stack(i: int) -> int:
+	if not can_sell(i):
+		return 0
+	var price := stack_price(i)
+	counts[stacks[i]] -= quantities[i]
+	total -= quantities[i]
+	stacks[i] = -1
+	quantities[i] = 0
+	blocked = false
+	var left := price
+	for target in [Loot.cash_id,-1]:
+		for slot in CAPACITY:
+			if stacks[slot]!=target:
+				continue
+			var amount := mini(left,CASH_LIMIT-quantities[slot])
+			stacks[slot] = Loot.cash_id
+			quantities[slot] += amount
+			counts[Loot.cash_id] += amount
+			total += amount
+			left -= amount
+			if left==0:
+				return price
+	return 0
+
 func discard():
 	var i := hovered_stack()
-	if i<0: return
+	if i>=0:
+		remove_one(i)
+
+func remove_one(i: int):
 	var id := stacks[i]
 	counts[id] -= 1
 	total -= 1
@@ -375,8 +438,8 @@ func tile(rect: Rect2, id: int, hot: bool, amount: int = 0):
 	draw_rect(Rect2(rect.position,Vector2(22,3)),ink)
 	icon(id,rect.get_center()+Vector2(-2,-2) if amount>0 else rect.get_center(),2)
 	if amount>0:
-		var value := str(amount)
-		var w := maxi(19,10+value.length()*9)
+		var value := quantity_text(id,amount)
+		var w := maxi(19,8+ceili(ThemeDB.fallback_font.get_string_size(value,0,-1,13).x))
 		draw_rect(Rect2(rect.end-Vector2(w+3,21),Vector2(w,18)),Color("#040917ed"))
 		text(rect.end-Vector2(w+3,7),value,Color.WHITE,13,w,HORIZONTAL_ALIGNMENT_CENTER)
 

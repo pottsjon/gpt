@@ -5,13 +5,13 @@ const CYAN := Bag.CYAN
 const PINK := Bag.PINK
 const INK := Bag.INK
 const SLOTS := Bag.CAPACITY
-const LIMIT := Bag.STACK_LIMIT
 var bag: Bag
 var ids: Array[int] = []
 var amounts := PackedInt32Array()
 var save_path := "user://hack-tuah-items"
 var revision := 0
 var locked := false
+var pending_save := false
 var status := ""
 var sheet := Control.new()
 var cells: Array[Button] = []
@@ -99,14 +99,17 @@ func paint():
 		sheet.draw_string(font,at+Vector2(300,39),"%d / %d"%[used,SLOTS],2,92,16,Color.WHITE)
 		if side:
 			sheet.draw_string(font,at+Vector2(19,326),"Stored here between runs",0,-1,16,Bag.MUTED)
-	var note := status if status else "Click an item to move one to the other side."
+	var note := status if status else "Click to move one item or a Cash stack."
 	sheet.draw_string(font,Vector2(19,sheet.size.y-82),note,0,-1,15,Color.WHITE)
 
 func draw_count(i: int):
 	var n := amounts[i%SLOTS] if i>=SLOTS else bag.quantities[i]
 	if n>0:
-		cells[i].draw_rect(Rect2(41,45,24,20),INK)
-		cells[i].draw_string(ThemeDB.fallback_font,Vector2(41,60),str(n),1,24,14,Color.WHITE)
+		var id := ids[i%SLOTS] if i>=SLOTS else bag.stacks[i]
+		var value := Bag.quantity_text(id,n)
+		var width := maxi(24,6+ceili(ThemeDB.fallback_font.get_string_size(value,0,-1,13).x))
+		cells[i].draw_rect(Rect2(65-width,45,width,20),INK)
+		cells[i].draw_string(ThemeDB.fallback_font,Vector2(65-width,60),value,1,width,13,Color.WHITE)
 
 func refresh():
 	for i in cells.size():
@@ -125,7 +128,7 @@ func refresh():
 			cell.add_theme_stylebox_override(state,style)
 		cell.queue_redraw()
 	move_all.disabled = locked or bag.total==0
-	retry.visible = locked
+	retry.visible = pending_save or locked
 	sheet.queue_redraw()
 
 func open():
@@ -139,10 +142,10 @@ func open():
 	back.grab_focus()
 
 func close():
-	if locked:
+	if locked or pending_save:
 		get_parent().stash.text = "Stash · Unsaved"
 	hide()
-	if not locked:
+	if not locked and not pending_save:
 		status = ""
 	for control in [get_parent().enter,get_parent().stash,get_parent().settings]:
 		control.show()
@@ -156,45 +159,61 @@ func _input(event: InputEvent):
 func transfer(index: int):
 	if not is_visible_in_tree() or locked:
 		return
+	# A different session may have saved since this window opened.
+	if not current_revision(latest_save()):
+		return
 	var moved := 0
+	var cash_before := bag.counts[Bag.Loot.cash_id]
 	if index==-1:
 		for slot in SLOTS:
-			while move_one(slot,false):
-				moved += 1
+			moved += move_items(slot,false,true)
 	else:
-		moved = int(move_one(index%SLOTS,index>=SLOTS))
-	if moved==0 or (index==-1 and bag.total>0):
+		moved = move_items(index%SLOTS,index>=SLOTS)
+	if pending_save:
+		status = "Unsaved changes. Retry before quitting."
+	elif moved==0 or (index==-1 and bag.total>0):
 		status = "Inventory full." if index>=SLOTS else "Stash full. Remaining items stay in your bag."
 	else:
-		status = "Moved %d to %s."%[moved,"inventory" if index>=SLOTS else "stash"]
+		var cash := absi(bag.counts[Bag.Loot.cash_id]-cash_before)
+		var count := moved-cash
+		var parts := PackedStringArray()
+		if count:
+			parts.append(Bag.format_amount(count)+(" item" if count==1 else " items"))
+		if cash:
+			parts.append(Bag.money(cash))
+		status = "Moved %s to %s."%[" and ".join(parts),"inventory" if index>=SLOTS else "stash"]
 	if moved:
 		checkpoint()
 	refresh()
 
-func move_one(slot: int, withdraw: bool) -> bool:
+func move_items(slot: int, withdraw: bool, entire := false) -> int:
 	var source := ids if withdraw else bag.stacks
 	var qty := amounts if withdraw else bag.quantities
 	var dest := bag.stacks if withdraw else ids
 	var dest_qty := bag.quantities if withdraw else amounts
 	var id := source[slot]
 	if id<0:
-		return false
-	var target := dest.find(-1)
-	for i in SLOTS:
-		if dest[i]==id and dest_qty[i]<LIMIT:
-			target = i
-			break
-	if target<0:
-		return false
-	dest[target] = id
-	dest_qty[target] += 1
-	qty[slot] -= 1
+		return 0
+	var limit := Bag.stack_limit(id)
+	var requested := qty[slot] if entire or id==Bag.Loot.cash_id else 1
+	var moved := 0
+	for target in [id,-1]:
+		for i in SLOTS:
+			if moved==requested:
+				break
+			if dest[i]!=target:
+				continue
+			var amount := mini(requested-moved,limit-dest_qty[i])
+			dest[i] = id
+			dest_qty[i] += amount
+			moved += amount
+	qty[slot] -= moved
 	if qty[slot]==0:
 		source[slot] = -1
-	var delta := 1 if withdraw else -1
+	var delta := moved if withdraw else -moved
 	bag.counts[id] += delta
 	bag.total += delta
-	return true
+	return moved
 
 # Alternate complete snapshots so a failed write cannot split bag and stash.
 func snapshot() -> Array:
@@ -223,7 +242,7 @@ func read_slot(path: String) -> Dictionary:
 			continue
 		if row.size()!=2 or not row[0] is String or not catalog.has(row[0]):
 			return {}
-		if not row[1] is int or row[1]<1 or row[1]>LIMIT:
+		if not row[1] is int or row[1]<1 or row[1]>Bag.stack_limit(catalog[row[0]]):
 			return {}
 	return {"revision":generation,"rows":rows,"catalog":catalog}
 
@@ -264,26 +283,44 @@ func restore():
 			ids[i-SLOTS] = id
 			amounts[i-SLOTS] = n
 
-func checkpoint():
-	var data := latest_save()
+func current_revision(data: Dictionary) -> bool:
 	if data.is_empty() or data.revision!=revision:
 		save_error("Save changed or unreadable. Files protected.")
+		return false
+	return true
+
+func checkpoint():
+	var data := latest_save()
+	if not current_revision(data):
 		return
 	var rows := snapshot()
-	if revision>0 and rows==data.rows and not locked:
+	if revision>0 and rows==data.rows and not locked and not pending_save:
 		return
 	var config := ConfigFile.new()
 	config.set_value("items","version",1)
 	config.set_value("items","revision",revision+1)
 	config.set_value("items","slots",rows)
-	var temp := save_path+"-%d.tmp"%get_instance_id()
+	var temp := save_path+"-%d-%d.tmp"%[OS.get_process_id(),get_instance_id()]
 	var target := save_path+"-%d.cfg"%((revision+1)%2)
-	if config.save(temp)!=OK or read_slot(temp).get("rows")!=rows or DirAccess.rename_absolute(temp,target)!=OK:
-		save_error("Save failed. Items remain in memory. Retry.")
+	var result := config.save(temp)
+	if result==OK and read_slot(temp).get("rows")!=rows:
+		result = ERR_FILE_CORRUPT
+	if result==OK:
+		result = DirAccess.rename_absolute(temp,target)
+	if result!=OK:
+		# Keep the last valid snapshot and retry the entire current state.
+		push_warning("Inventory save failed in %s: %s"%[save_path.get_base_dir(),error_string(result)])
+		pending_save = true
+		status = "Save failed. Retry before quitting."
+		if visible:
+			refresh()
+		else:
+			open()
 		return
 	revision += 1
-	if locked:
+	if locked or pending_save:
 		locked = false
+		pending_save = false
 		status = "Saved."
 		get_parent().stash.text = "Stash"
 		refresh()

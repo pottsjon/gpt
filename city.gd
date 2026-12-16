@@ -176,6 +176,20 @@ var room: Interior
 var camera: Camera2D
 var door_index := -1
 var inventory := preload("res://inventory.gd").new()
+var pawn := preload("res://pawn_shop.gd").new()
+
+func at_kiosk() -> bool:
+	if room==null or room.kind!=Interior.PAWN:
+		return false
+	var feet := player.position-ROOM_ORIGIN
+	var kiosk := Interior.KIOSK
+	return feet.distance_to(feet.clamp(kiosk.position,kiosk.end))<=26
+
+func close_shop():
+	pawn.hide()
+	inventory.show()
+	wait_for_release = movement()!=Vector2.ZERO
+	update_prompt()
 
 func toggle_map():
 	if menu.visible or room != null or inventory.opened:
@@ -187,7 +201,7 @@ func toggle_map():
 	queue_redraw()
 
 func toggle_inventory():
-	if menu.visible or map_open:
+	if menu.visible or map_open or pawn.visible:
 		return
 	cancel_walk()
 	inventory.set_open(not inventory.opened)
@@ -203,7 +217,13 @@ func nearby_storage() -> int:
 	return unit
 
 func interact():
-	if menu.visible or map_open or inventory.opened:
+	if menu.visible or map_open or inventory.opened or pawn.visible:
+		return
+	if at_kiosk():
+		cancel_walk()
+		inventory.hide()
+		pawn.open()
+		update_prompt()
 		return
 	if nearby_door()>=0:
 		use_door()
@@ -239,7 +259,7 @@ func cancel_walk():
 	waypoints.clear()
 
 func _unhandled_input(event: InputEvent):
-	if menu.visible or map_open or inventory.opened or wait_for_release:
+	if menu.visible or map_open or inventory.opened or pawn.visible or wait_for_release:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var point := make_canvas_position_local(event.position)
@@ -266,7 +286,7 @@ func click_velocity(delta: float) -> Vector2:
 	return Vector2.ZERO
 
 func _unhandled_key_input(event: InputEvent):
-	if menu.visible:
+	if menu.visible or pawn.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_I or event.physical_keycode==KEY_I or (inventory.opened and event.keycode==KEY_ESCAPE):
@@ -284,7 +304,7 @@ func _unhandled_key_input(event: InputEvent):
 	if map_open:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_E or event.physical_keycode == KEY_E):
-		if nearby_door() >= 0 or nearby_storage() >= 0:
+		if nearby_door() >= 0 or nearby_storage() >= 0 or at_kiosk():
 			interact()
 			get_viewport().set_input_as_handled()
 
@@ -352,19 +372,24 @@ func setup_prompt():
 	add_child(prompt)
 
 func update_prompt():
-	if menu.visible or map_open or inventory.opened:
+	if menu.visible or map_open or inventory.opened or pawn.visible:
 		prompt.hide()
 		return
 	var index := nearby_door()
 	var unit := nearby_storage() if index<0 else -1
 	if room != null:
 		room.selected_unit = unit
-	if index<0 and unit<0:
+	var sell := at_kiosk()
+	if index<0 and unit<0 and not sell:
 		prompt.hide()
 		return
 	var label := "EXIT"
 	var above := room != null
-	if unit>=0:
+	if sell:
+		index = Interior.PAWN
+		label = "SELL ITEMS"
+		above = false
+	elif unit>=0:
 		index = room.kind
 		label = "SEARCH  %02d"%(unit+1)
 		above = player.position.y-ROOM_ORIGIN.y < room.storage[unit].get_center().y
@@ -456,6 +481,9 @@ func setup_menu():
 	add_child(layer)
 	inventory.hide()
 	layer.add_child(inventory)
+	pawn.bag = inventory
+	layer.add_child(pawn)
+	pawn.closed.connect(close_shop)
 	inventory.toggled.connect(toggle_inventory)
 	inventory.map_button.pressed.connect(toggle_map)
 	inventory.loot_changed.connect(refresh_storage)
@@ -601,7 +629,7 @@ func _physics_process(delta):
 	if direction == Vector2.ZERO:
 		wait_for_release = false
 	var speed := Vector2.ZERO
-	if not map_open and not inventory.opened and not wait_for_release:
+	if not map_open and not inventory.opened and not pawn.visible and not wait_for_release:
 		if direction != Vector2.ZERO:
 			cancel_walk()
 			speed = direction.normalized()*105.0

@@ -63,6 +63,7 @@ static var grades := [-1,-1,-1,-1,-1,-1,-1,-1]
 static var prices := []
 static var pools := {}
 static var weights := {}
+static var cash_id: int
 
 static func _static_init():
 	for id in 8:
@@ -83,6 +84,12 @@ static func _static_init():
 			names.append(title)
 			grades.append(rank if entry[1].size()==5 else -1)
 			prices.append(entry[1][rank])
+
+	# Keep existing IDs stable. Cash is paid by the kiosk, never rolled.
+	cash_id = names.size()
+	names.append("Cash")
+	grades.append(-1)
+	prices.append(0)
 
 static func credits(id: int) -> int:
 	return prices[id]
