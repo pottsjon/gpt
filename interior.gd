@@ -1,5 +1,7 @@
 extends Node2D
 
+const Loot := preload("res://loot_tables.gd")
+
 const TITLES := ["RAMEN  24", "NEON CLINIC", "VIOLET BAR", "HOTEL  09","PHARMACY","LAUNDRY","PHARMA","DEPOT 01","REPAIR","CARGO 02","AUGS","PAWN"]
 const LIGHTS := ["ff9a40","42f6ff","ff50df","ff477c","53ff97","769cff","ff56bc","ffad46","ff7231","58caff","45ecff","ffc15e"]
 const EXIT := Vector2(256,274)
@@ -7,6 +9,24 @@ const CENTER := Vector2(256,148)
 var kind: int
 var light: Color
 var props: Array[Dictionary] = []
+var storage: Array[Rect2] = []
+var searched := {}
+var selected_unit := -1:
+	set(value):
+		if selected_unit != value:
+			selected_unit = value
+			queue_redraw()
+
+func nearby_unit(feet: Vector2) -> int:
+	var best := -1
+	var distance := INF
+	for i in storage.size():
+		var box := storage[i]
+		var gap := feet.distance_squared_to(feet.clamp(box.position,box.end))
+		if gap<=21*21 and gap<distance:
+			distance = gap
+			best = i
+	return best
 
 func solid(rect: Rect2):
 	var body := StaticBody2D.new()
@@ -68,6 +88,11 @@ func _ready():
 		prop("plant",x,253,22,16)
 		if kind == 0 or kind == 3:
 			prop("plant",x,95,22,15)
+	if Loot.VENUES.has(kind):
+		for item in props:
+			if item.style in Loot.VENUES[kind][0]:
+				storage.append(item.rect)
+		storage.sort_custom(func(a,b): return a.position.y < b.position.y if a.position.y!=b.position.y else a.position.x < b.position.x)
 	props.sort_custom(func(a,b): return a.rect.end.y < b.rect.end.y)
 
 func box(x,y,w,h,c):
@@ -300,6 +325,22 @@ func _draw():
 		glow(x,100,70,46)
 	for item in props:
 		furniture(item)
+	for i in storage.size():
+		var center := storage[i].get_center().round()
+		var empty := searched.has(Vector2i(kind,i))
+		if empty:
+			draw_rect(storage[i].grow(-2),Color("#060e2266"))
+		elif selected_unit==i:
+			var outline := storage[i].grow(-1)
+			outline.position.y -= 5
+			draw_rect(outline,Color("#6bffff20"))
+			draw_rect(outline,Color("#69ffff"),false,1)
+		var badge := center+Vector2(0,3)
+		draw_rect(Rect2(badge-Vector2(10,6),Vector2(20,12)),Color("#080e20"))
+		if empty:
+			draw_polyline(PackedVector2Array([badge+Vector2(-4,0),badge+Vector2(-1,3),badge+Vector2(4,-3)]),Color("#64e7bd"),1.5)
+		else:
+			label(badge.x,badge.y+4,"%02d"%(i+1),10,light)
 
 func business_layout():
 	match kind:

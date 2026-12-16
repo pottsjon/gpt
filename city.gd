@@ -71,9 +71,9 @@ const UNITS := [
 const WIDTHS := [185,191,174,253,194,255,149,158]
 const DOORS := [
 	Vector2(178,181),Vector2(520,179),Vector2(174,489),Vector2(486,491),
-	Vector2(-152,179),Vector2(852,181),Vector2(-218,494),
+	Vector2(-152,179),Vector2(852,181),Vector2(944,748),
 	Vector2(-196,824),Vector2(832,499),Vector2(609,824),
-	Vector2(116,800),Vector2(944,748)
+	Vector2(116,800),Vector2(-218,494)
 ]
 var map_open := false
 
@@ -175,6 +175,40 @@ const ROOM_ORIGIN := Vector2(3072,0)
 var room: Interior
 var camera: Camera2D
 var door_index := -1
+var inventory := preload("res://inventory.gd").new()
+
+func toggle_inventory():
+	if menu.visible or map_open:
+		return
+	cancel_walk()
+	inventory.set_open(not inventory.opened)
+	update_prompt()
+	queue_redraw()
+
+func nearby_storage() -> int:
+	if room == null:
+		return -1
+	var unit := room.nearby_unit(player.position-ROOM_ORIGIN)
+	if unit<0 or inventory.searched.has(Vector2i(room.kind,unit)):
+		return -1
+	return unit
+
+func interact():
+	if menu.visible or map_open or inventory.opened:
+		return
+	if nearby_door()>=0:
+		use_door()
+		return
+	var unit := nearby_storage()
+	if unit>=0:
+		cancel_walk()
+		inventory.search(Vector2i(room.kind,unit))
+		update_prompt()
+
+func refresh_storage():
+	if room!=null:
+		room.queue_redraw()
+	update_prompt()
 
 func nearby_door() -> int:
 	if room != null:
@@ -185,41 +219,102 @@ func nearby_door() -> int:
 			return i
 	return -1
 
+const WalkRoute := preload("res://walk_route.gd")
+var street_routes: WalkRoute
+var room_routes: WalkRoute
+var pending_click := Vector2.INF
+var waypoints := PackedVector2Array()
+
+func cancel_walk():
+	pending_click = Vector2.INF
+	waypoints.clear()
+
+func _unhandled_input(event: InputEvent):
+	if menu.visible or map_open or inventory.opened or wait_for_release:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var point := make_canvas_position_local(event.position)
+		if room == null:
+			var corner := camera.get_screen_center_position()-get_viewport_rect().size/(2*camera.zoom)
+			if Rect2(corner+Vector2(8,8),Vector2(48,15)).has_point(point):
+				return
+			for door in DOORS:
+				if Rect2(door-Vector2(20,36),Vector2(40,42)).has_point(point):
+					point = door+Vector2(0,22)
+					break
+		elif not Rect2(ROOM_ORIGIN,Interior.CENTER*2).has_point(point):
+			return
+		pending_click = point
+		get_viewport().set_input_as_handled()
+
+func click_velocity(delta: float) -> Vector2:
+	if pending_click != Vector2.INF:
+		var routes := room_routes if room != null else street_routes
+		waypoints = routes.route(player,pending_click)
+		pending_click = Vector2.INF
+	while not waypoints.is_empty():
+		var offset := waypoints[0]-player.position
+		if offset.length()>0.05:
+			return (offset/delta).limit_length(105.0)
+		waypoints.remove_at(0)
+	return Vector2.ZERO
+
 func _unhandled_key_input(event: InputEvent):
 	if menu.visible:
 		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_I or event.physical_keycode==KEY_I or (inventory.opened and event.keycode==KEY_ESCAPE):
+			toggle_inventory()
+			get_viewport().set_input_as_handled()
+			return
+	if inventory.opened:
+		if event is InputEventKey and event.pressed and not event.echo:
+			inventory.loot_key(event.keycode)
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M and room == null:
+		cancel_walk()
 		map_open = not map_open
+		inventory.visible = not map_open
+		update_prompt()
 		queue_redraw()
 		return
 	if map_open:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_E or event.physical_keycode == KEY_E):
-		var index := nearby_door()
-		if index < 0:
-			return
-		if room == null:
-			door_index = index
-			room = Interior.new()
-			room.kind = index
-			room.position = ROOM_ORIGIN
-			room.z_index = -1
-			add_child(room)
-			player.position = ROOM_ORIGIN + Vector2(256,244)
-			facing_row = 1
-		else:
-			remove_child(room)
-			room.queue_free()
-			room = null
-			player.position = DOORS[index] + Vector2(0,22)
-			facing_row = 0
-			door_index = -1
-		player.velocity = Vector2.ZERO
-		walk_frame = 0
-		walk_distance = 0.0
-		update_camera()
-		queue_redraw()
-		get_viewport().set_input_as_handled()
+		if nearby_door() >= 0 or nearby_storage() >= 0:
+			interact()
+			get_viewport().set_input_as_handled()
+
+func use_door():
+	var index := nearby_door()
+	if index < 0:
+		return
+	cancel_walk()
+	if room == null:
+		door_index = index
+		room = Interior.new()
+		room.kind = index
+		room.searched = inventory.searched
+		room.position = ROOM_ORIGIN
+		room.z_index = -1
+		add_child(room)
+		room_routes = WalkRoute.new(room,Rect2(ROOM_ORIGIN,Interior.CENTER*2),FOOT_RADIUS,3.0)
+		player.position = ROOM_ORIGIN + Vector2(256,244)
+		facing_row = 1
+	else:
+		remove_child(room)
+		room.queue_free()
+		room = null
+		room_routes = null
+		player.position = DOORS[index] + Vector2(0,22)
+		facing_row = 0
+		door_index = -1
+	player.velocity = Vector2.ZERO
+	walk_frame = 0
+	walk_distance = 0.0
+	update_camera()
+	queue_redraw()
 
 func update_camera():
 	if room != null:
@@ -231,23 +326,85 @@ func update_camera():
 		camera.global_position = player.position.clamp(BOUNDS.position+margin,BOUNDS.end-margin).round()
 		camera.zoom = Vector2(2,2)
 	camera.force_update_scroll()
+	update_prompt()
+
+var prompt := Button.new()
+var prompt_label := ""
+var prompt_index := -1
+
+func setup_prompt():
+	# The button itself draws the label and consumes clicks before click-to-walk.
+	prompt.focus_mode = Control.FOCUS_NONE
+	prompt.mouse_filter = Control.MOUSE_FILTER_STOP
+	prompt.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	prompt.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		prompt.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	prompt.draw.connect(draw_prompt)
+	prompt.mouse_entered.connect(prompt.queue_redraw)
+	prompt.mouse_exited.connect(prompt.queue_redraw)
+	prompt.pressed.connect(interact)
+	prompt.hide()
+	add_child(prompt)
+
+func update_prompt():
+	if menu.visible or map_open or inventory.opened:
+		prompt.hide()
+		return
+	var index := nearby_door()
+	var unit := nearby_storage() if index<0 else -1
+	if room != null:
+		room.selected_unit = unit
+	if index<0 and unit<0:
+		prompt.hide()
+		return
+	var label := "EXIT"
+	var above := room != null
+	if unit>=0:
+		index = room.kind
+		label = "SEARCH  %02d"%(unit+1)
+		above = player.position.y-ROOM_ORIGIN.y < room.storage[unit].get_center().y
+	elif room == null:
+		label = "ENTER  " + Interior.TITLES[index]
+	if prompt_label != label or prompt_index != index:
+		prompt_label = label
+		prompt_index = index
+		var width := ThemeDB.fallback_font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
+		prompt.size = Vector2(ceilf(width)+30,19)
+		prompt.queue_redraw()
+	prompt.position = player.position.round() - Vector2(round(prompt.size.x/2),59 if above else -12)
+	prompt.show()
 
 func draw_prompt():
-	var index := nearby_door()
-	if index < 0:
-		return
-	var text: String = "EXIT" if room != null else "ENTER  " + Interior.TITLES[index]
 	var font := ThemeDB.fallback_font
-	var width := ceilf(font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x) + 30
-	var anchor := player.position.round() - Vector2(round(width/2),59 if room != null else -12)
-	var accent := Color(Interior.LIGHTS[index])
-	draw_rect(Rect2(anchor,Vector2(width,19)),Color("#090b1b"))
-	draw_rect(Rect2(anchor,Vector2(width,19)),accent,false,1)
-	draw_rect(Rect2(anchor+Vector2(3,3),Vector2(13,13)),accent)
-	draw_string(font,anchor+Vector2(6,13),"E",HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color("#101225"))
-	draw_string(font,anchor+Vector2(21,13),text,HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color.WHITE)
+	var accent := Color(Interior.LIGHTS[prompt_index])
+	var dark := Color("#090b1b")
+	var hover := prompt.is_hovered()
+	var box := Rect2(Vector2.ZERO,prompt.size)
+	prompt.draw_rect(box,accent if hover else dark)
+	prompt.draw_rect(box.grow(-0.5),Color.WHITE if hover else accent,false,1)
+	prompt.draw_rect(Rect2(3,3,13,13),dark if hover else accent)
+	prompt.draw_string(font,Vector2(6,13),"E",HORIZONTAL_ALIGNMENT_LEFT,-1,10,accent if hover else dark)
+	prompt.draw_string(font,Vector2(21,13),prompt_label,HORIZONTAL_ALIGNMENT_LEFT,-1,10,dark if hover else Color.WHITE)
 
-const SPAWN := Vector2(320,270)
+# Open lanes connected to the central crossing, clear of every possible Leave ring.
+const STARTS := [
+	Vector2(320,270), Vector2(320,72), Vector2(682,106),
+	Vector2(-192,270), Vector2(552,270), Vector2(1016,270),
+	Vector2(-18,405), Vector2(320,418),
+	Vector2(-246,558), Vector2(68,558), Vector2(354,558),
+	Vector2(624,558), Vector2(994,558),
+	Vector2(-146,912), Vector2(354,912), Vector2(816,912)
+]
+var last_start := -1
+
+func random_start() -> Vector2:
+	var index := randi_range(0, STARTS.size()-1)
+	while index == last_start:
+		index = randi_range(0, STARTS.size()-1)
+	last_start = index
+	return STARTS[index]
+
 const EXIT_RADIUS := 46.0
 const FIXED_COUNT := 2
 const EXIT_GREEN := Color("#62ffab")
@@ -292,14 +449,20 @@ func setup_menu():
 	site_rng.randomize()
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	inventory.hide()
+	layer.add_child(inventory)
+	inventory.toggled.connect(toggle_inventory)
+	inventory.loot_changed.connect(refresh_storage)
 	layer.add_child(menu)
 	menu.enter.pressed.connect(enter_city)
 
 func enter_city():
+	cancel_walk()
+	inventory.begin_run()
 	reset_leave()
 	rotation_left = ROTATION_SECONDS
 	rotate_sites()
-	player.position = SPAWN
+	player.position = random_start()
 	player.velocity = Vector2.ZERO
 	facing_row = 0
 	walk_distance = 0
@@ -312,10 +475,15 @@ func enter_city():
 	queue_redraw()
 
 func extract():
+	cancel_walk()
+	inventory.set_open(false)
+	inventory.notice.stop()
+	inventory.hide()
 	reset_leave()
 	player.velocity = Vector2.ZERO
 	map_open = false
 	menu.show()
+	prompt.hide()
 	menu.queue_redraw()
 	queue_redraw()
 
@@ -388,8 +556,9 @@ func _ready():
 		planter.position = point
 		planters.add_child(planter)
 	add_child(planters)
+	street_routes = WalkRoute.new(self,playable,FOOT_RADIUS,6.0)
 	player = CharacterBody2D.new()
-	player.position = SPAWN
+	player.position = STARTS[0]
 	var shape := CircleShape2D.new()
 	shape.radius = FOOT_RADIUS
 	var collider := CollisionShape2D.new()
@@ -400,6 +569,7 @@ func _ready():
 	camera.zoom = Vector2(2,2)
 	player.add_child(camera)
 	camera.make_current()
+	setup_prompt()
 	update_camera()
 
 	setup_menu()
@@ -417,12 +587,18 @@ func _physics_process(delta):
 	var direction := movement()
 	if direction == Vector2.ZERO:
 		wait_for_release = false
-	if map_open or wait_for_release:
-		direction = Vector2.ZERO
+	var speed := Vector2.ZERO
+	if not map_open and not inventory.opened and not wait_for_release:
+		if direction != Vector2.ZERO:
+			cancel_walk()
+			speed = direction.normalized()*105.0
+		else:
+			speed = click_velocity(delta)
+	direction = speed
 	if direction != Vector2.ZERO:
-		facing_row = (2 if direction.x > 0 else 3) if direction.x else (0 if direction.y > 0 else 1)
+		facing_row = (2 if direction.x > 0 else 3) if absf(direction.x)>=absf(direction.y) else (0 if direction.y > 0 else 1)
 	var previous := player.position
-	player.velocity = direction.normalized() * 105.0
+	player.velocity = speed
 	player.move_and_slide()
 	if room == null:
 		# Constrain both axes together, including diagonal motion at corners.
@@ -433,6 +609,8 @@ func _physics_process(delta):
 	update_camera()
 	# Drive the stride from actual travel so pushing into walls stops the feet.
 	var travel := previous.distance_to(player.position)
+	if not waypoints.is_empty() and travel < 0.01:
+		cancel_walk()
 	if travel > 0.01 and direction != Vector2.ZERO:
 		walk_distance = fmod(walk_distance + travel, 36.0)
 		walk_frame = 1 + int(walk_distance / 9.0)
@@ -469,6 +647,11 @@ func _draw():
 	if room == null:
 		draw_street()
 	if is_instance_valid(player):
+		if not waypoints.is_empty() and not map_open:
+			var goal := waypoints[-1]
+			draw_circle(goal,6,Color("#041023bb"),false,3,true)
+			draw_circle(goal,6,Color("#62faffce"),false,1,true)
+			draw_circle(goal,1.5,Color("#bfffff"))
 		var p := player.position.round()
 		draw_rect(Rect2(p + Vector2(-10,-2), Vector2(20,5)), Color("#07091d70"))
 		draw_rect(Rect2(p + Vector2(-7,-3), Vector2(14,7)), Color("#06071972"))
@@ -477,7 +660,6 @@ func _draw():
 		if map_open:
 			directory()
 		else:
-			draw_prompt()
 			if room == null:
 				var corner := camera.get_screen_center_position()-get_viewport_rect().size/(2*camera.zoom)+Vector2(8,8)
 				draw_rect(Rect2(corner,Vector2(48,15)),Color("#090e20dd"))
